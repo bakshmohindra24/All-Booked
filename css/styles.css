@@ -29,3 +29,5 @@ input,textarea,select{width:100%;font:inherit;padding:.6rem .8rem;border:1px sol
 .lnk{color:inherit;text-decoration:none}.lnk:hover{text-decoration:underline}
 .rx{display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;margin-top:.35rem}.pal{display:flex;flex-wrap:wrap;gap:.25rem}.pal[hidden]{display:none}
 .pill{padding:.1rem .6rem;font-size:.85rem;border-radius:999px;background:#fff}.pill.on{background:var(--soft);border-color:var(--accent)}
+#tip{position:fixed;z-index:60;background:#3b342d;color:#fff;padding:.35rem .7rem;border-radius:10px;font-size:.85rem;max-width:220px;pointer-events:none}#tip[hidden]{display:none}
+.pill{-webkit-touch-callout:none;user-select:none}
