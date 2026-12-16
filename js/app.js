@@ -138,7 +138,8 @@ async function route() {
 
 // ---------- home ----------
 async function home() {
-  if (!current) return view.innerHTML = '<div class="card">No book selected yet. Ask the moderator to add one.</div>';
+  if (!current) { view.innerHTML = '<div class="card">No book is being read right now. A moderator can make one current on the Manage page.</div><h2>Club discussion</h2><div id="forum"></div>';
+    return forum($('#forum'), null, 'club'); }
   const [{ data: prog }, { data: people }] = await Promise.all([
     sb.from('progress').select('user_id,percent').eq('book_id', current.id),
     sb.from('profiles').select('id,name,points').order('points', { ascending: false })]);
@@ -201,8 +202,9 @@ async function deleteBook(book) {
 
 // ---------- forum ----------
 async function forum(el, bookId, key) {
-  let q = sb.from('posts').select('*, profiles(name)').eq('chapter_key', key).order('created_at');
-  const { data } = await (bookId ? q.eq('book_id', bookId) : q.is('book_id', null));  // no book = the club-wide forum on Home
+  let q = sb.from('posts').select('*, profiles!user_id(name)').eq('chapter_key', key).order('created_at');
+  const { data, error: loadErr } = await (bookId ? q.eq('book_id', bookId) : q.is('book_id', null));  // no book = the club-wide forum on Home
+  if (loadErr) return el.innerHTML = `<div class="card">Couldn’t load the posts: ${esc(loadErr.message)}</div>`;
   const all = data || [], roots = all.filter(p => !p.parent_id);
   const rx = {}; if (all.length) { const { data: rr } = await sb.from('reactions').select('post_id,user_id,emoji').in('post_id', all.map(p => p.id));
     (rr || []).forEach(r => { const o = (rx[r.post_id] ??= {}), c = (o[r.emoji] ??= { n: 0, mine: false }); c.n++; if (r.user_id === me.id) c.mine = true; }); }
