@@ -201,15 +201,22 @@ async function deleteBook(book) {
 }
 
 // ---------- forum ----------
+function tip(b, txt) {   // small popup showing who reacted (press and hold on touch screens)
+  let t = $('#tip'); if (!t) { t = document.createElement('div'); t.id = 'tip'; document.body.appendChild(t); }
+  t.textContent = txt; t.hidden = false; const r = b.getBoundingClientRect();
+  t.style.left = Math.max(8, Math.min(r.left, innerWidth - 228)) + 'px'; t.style.top = Math.max(8, r.top - 42) + 'px';
+  clearTimeout(t._t); t._t = setTimeout(() => t.hidden = true, 2500);
+}
 async function forum(el, bookId, key) {
   let q = sb.from('posts').select('*, profiles!user_id(name)').eq('chapter_key', key).order('created_at');
   const { data, error: loadErr } = await (bookId ? q.eq('book_id', bookId) : q.is('book_id', null));  // no book = the club-wide forum on Home
   if (loadErr) return el.innerHTML = `<div class="card">Couldn’t load the posts: ${esc(loadErr.message)}</div>`;
   const all = data || [], roots = all.filter(p => !p.parent_id);
-  const rx = {}; if (all.length) { const { data: rr } = await sb.from('reactions').select('post_id,user_id,emoji').in('post_id', all.map(p => p.id));
-    (rr || []).forEach(r => { const o = (rx[r.post_id] ??= {}), c = (o[r.emoji] ??= { n: 0, mine: false }); c.n++; if (r.user_id === me.id) c.mine = true; }); }
+  const rx = {}; if (all.length) { const [{ data: rr }, { data: pp }] = await Promise.all([sb.from('reactions').select('post_id,user_id,emoji').in('post_id', all.map(p => p.id)), sb.from('profiles').select('id,name')]);
+    const nm = Object.fromEntries((pp || []).map(x => [x.id, x.name]));
+    (rr || []).forEach(r => { const o = (rx[r.post_id] ??= {}), c = (o[r.emoji] ??= { n: 0, mine: false, who: [] }); c.n++; c.who.push(r.user_id === me.id ? 'You' : nm[r.user_id] || 'Someone'); if (r.user_id === me.id) c.mine = true; }); }
   const EMOJI = ['👍', '❤️', '😂', '😮', '😢', '🔥', '👏', '📚'];
-  const rxHtml = p => `<div class="rx">${Object.entries(rx[p.id] || {}).map(([e, c]) => `<button class="pill ${c.mine ? 'on' : ''}" data-rx="${p.id}" data-e="${e}">${e} ${c.n}</button>`).join('')}
+  const rxHtml = p => `<div class="rx">${Object.entries(rx[p.id] || {}).map(([e, c]) => `<button class="pill ${c.mine ? 'on' : ''}" data-rx="${p.id}" data-e="${e}" data-who="${esc(c.who.join(', '))}" title="${esc(c.who.join(', '))}">${e} ${c.n}</button>`).join('')}
     <button class="pill" data-open="${p.id}">☺ +</button><span class="pal" hidden>${EMOJI.map(e => `<button class="pill" data-rx="${p.id}" data-e="${e}">${e}</button>`).join('')}</span></div>`;
   const post = p => `<div class="post ${p.parent_id ? 'reply' : ''}"><b>${esc(p.profiles?.name)}</b> <span class="mute">${fmt(p.created_at)}</span>
     ${p.user_id === me.id || me.is_mod ? `<button class="link" data-del="${p.id}" data-root="${p.parent_id ? '' : 1}">🗑 Delete</button>` : ''}<div>${esc(p.body).replace(/\n/g, '<br>')}</div>${rxHtml(p)}</div>`;
@@ -226,11 +233,15 @@ async function forum(el, bookId, key) {
   el.querySelectorAll('[data-reply]').forEach(i => i.onkeydown = e => { if (e.key === 'Enter') add(i.value, i.dataset.reply); });
   el.querySelectorAll('[data-send]').forEach(b => b.onclick = () => add(b.previousElementSibling.value, b.dataset.send));
   el.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { b.nextElementSibling.hidden = !b.nextElementSibling.hidden; });
-  el.querySelectorAll('[data-rx]').forEach(b => b.onclick = async () => {
+  el.querySelectorAll('[data-rx]').forEach(b => { if (b.dataset.who) {
+      let timer; b.addEventListener('touchstart', () => { timer = setTimeout(() => { b._held = true; tip(b, b.dataset.e + ' ' + b.dataset.who); }, 450); }, { passive: true });
+      ['touchend', 'touchmove', 'touchcancel'].forEach(ev => b.addEventListener(ev, () => { clearTimeout(timer); if (b._held) setTimeout(() => b._held = false, 400); }));
+      b.oncontextmenu = e => e.preventDefault(); }
+    b.onclick = async () => { if (b._held) { b._held = false; return; }
     const id = b.dataset.rx, emoji = b.dataset.e, mine = !!rx[id]?.[emoji]?.mine;
     const r = mine ? await sb.from('reactions').delete().eq('post_id', id).eq('user_id', me.id).eq('emoji', emoji)
       : await sb.from('reactions').insert({ post_id: id, user_id: me.id, emoji });
-    r.error ? alert(r.error.message) : forum(el, bookId, key); });
+    r.error ? alert(r.error.message) : forum(el, bookId, key); }; });
   el.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     if (!confirm(b.dataset.root ? 'Delete this thread and all its replies?' : 'Delete this reply?')) return;
     const { data: gone, error } = await sb.from('posts').delete().eq('id', b.dataset.del).select();
